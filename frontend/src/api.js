@@ -1,19 +1,33 @@
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+const AUTH_TOKEN_KEY = 'seques_auth_token'
+const AUTH_REQUIRED_EVENT = 'seques:unauthorized'
 
-let _authToken = null
+let _authToken = localStorage.getItem(AUTH_TOKEN_KEY)
 
 export function setAuthToken(token) {
   _authToken = token
+  if (token) localStorage.setItem(AUTH_TOKEN_KEY, token)
+  else localStorage.removeItem(AUTH_TOKEN_KEY)
 }
 
 export function getAuthToken() {
   return _authToken
 }
 
-async function request(path, options = {}) {
+export async function fetchWithAuth(url, options = {}) {
   const headers = { ...options.headers }
   if (_authToken) headers['Authorization'] = `Bearer ${_authToken}`
-  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  const endpoint = url.startsWith('http') ? url : `${BASE}${url}`
+  const res = await fetch(endpoint, { ...options, headers })
+  if (res.status === 401) {
+    setAuthToken(null)
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
+  }
+  return res
+}
+
+async function request(path, options = {}) {
+  const res = await fetchWithAuth(path, options)
   if (!res.ok) {
     let detail = res.statusText
     try {
@@ -23,6 +37,14 @@ async function request(path, options = {}) {
     throw new Error(detail)
   }
   return res.json()
+}
+
+export async function verifyAccessCode(code) {
+  return request('/api/auth/access-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
 }
 
 export async function getProviders() {

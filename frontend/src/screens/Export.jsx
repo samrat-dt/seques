@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getExcelUrl, getPdfUrl, getAuthToken } from '../api'
+import { getExcelUrl, getPdfUrl, fetchWithAuth } from '../api'
 
 const TableIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -31,10 +31,7 @@ const WarnIcon = () => (
 // Download a protected file via fetch (sends Authorization header) then
 // triggers a browser save. Direct <a href> links cannot send auth headers.
 async function downloadWithAuth(url, filename) {
-  const token = getAuthToken()
-  const res = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+  const res = await fetchWithAuth(url)
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   const blob = await res.blob()
   const objectUrl = URL.createObjectURL(blob)

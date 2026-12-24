@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Upload from './screens/Upload'
 import Processing from './screens/Processing'
 import Review from './screens/Review'
 import Export from './screens/Export'
 import Landing from './screens/Landing'
 import Auth from './screens/Auth'
-import { getStatus, getAnswers } from './api'
+import { getStatus, getAnswers, getAuthToken, setAuthToken } from './api'
 import { Analytics } from '@vercel/analytics/react'
 
 const STEPS = ['upload', 'processing', 'review', 'export']
@@ -32,11 +32,20 @@ function StepIndicator({ current }) {
 }
 
 export default function App() {
-  const [authed, setAuthed] = useState(() => localStorage.getItem('seques_auth') === '1')
+  const [authed, setAuthed] = useState(() => Boolean(getAuthToken()))
   const [screen, setScreen] = useState('landing')
   const [sessionId, setSessionId] = useState(null)
   const [questions, setQuestions] = useState([])
   const [answers, setAnswers] = useState({})
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setAuthed(false)
+      handleReset()
+    }
+    window.addEventListener('seques:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('seques:unauthorized', handleUnauthorized)
+  }, [])
 
   // Restore session from URL on mount
   useState(() => {
@@ -82,7 +91,7 @@ export default function App() {
   }
 
   function handleSignOut() {
-    localStorage.removeItem('seques_auth')
+    setAuthToken(null)
     setAuthed(false)
     handleReset()
   }

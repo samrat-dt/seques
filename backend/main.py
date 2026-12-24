@@ -11,6 +11,7 @@ import asyncio
 import io
 import json
 import os
+import secrets
 import tempfile
 import time
 import uuid
@@ -205,9 +206,9 @@ def _restore_session(session_id: str) -> "Session | None":
 # Auth helpers
 # ---------------------------------------------------------------------------
 
+_ACCESS_CODE = os.getenv("ACCESS_CODE")
 _SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET")
-# Auth disabled — using simple frontend access-code gate instead of Supabase JWT.
-# Re-enable by setting AUTH_ENABLED=true + SUPABASE_JWT_SECRET in env.
+# The current UI uses a shared access code. Supabase JWT is an optional alternative.
 _AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true" and bool(_SUPABASE_JWT_SECRET)
 
 # Per-user guardrails (configurable via env)
@@ -220,16 +221,26 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 _user_sessions: Dict[str, List[str]] = {}
 
 
+def _require_access_code(supplied_code: Optional[str]) -> None:
+    """Require the server-side shared code and reject missing configuration."""
+    if not _ACCESS_CODE:
+        raise HTTPException(status_code=503, detail="ACCESS_CODE is not configured on this server")
+    if supplied_code is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authorization header required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not secrets.compare_digest(supplied_code.encode("utf-8"), _ACCESS_CODE.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Invalid access code")
+
+
 def verify_token(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
 ) -> Optional[str]:
-    """
-    Validates the Supabase JWT and returns the user's sub (user_id).
-
-    If SUPABASE_JWT_SECRET is not configured, auth is disabled and None is
-    returned — all requests are allowed (Phase 1 / local dev behaviour).
-    """
+    """Validate the shared code, or return the user id from a configured JWT."""
     if not _AUTH_ENABLED:
+        _require_access_code(credentials.credentials if credentials else None)
         return None
 
     if not credentials:
@@ -260,7 +271,7 @@ def health():
 
 
 @app.get("/api/providers", tags=["meta"], summary="List configured LLM providers")
-def list_providers():
+def list_providers(_user_id: Optional[str] = Depends(verify_token)):
     """
     Returns all supported LLM providers, which have their API key configured,
     and which is currently the default (set by LLM_PROVIDER env var).
@@ -283,6 +294,17 @@ def list_providers():
 
 class VerifyTokenBody(BaseModel):
     token: str
+
+
+class AccessCodeBody(BaseModel):
+    code: str
+
+
+@app.post("/api/auth/access-code", tags=["meta"], summary="Verify the shared access code")
+def auth_access_code(body: AccessCodeBody):
+    """Validate a code without putting it in the public frontend bundle."""
+    _require_access_code(body.code)
+    return {"ok": True}
 
 
 @app.post("/api/auth/verify", tags=["meta"], summary="Verify a Supabase JWT")
@@ -484,6 +506,7 @@ async def upload_questionnaire(
     file: Optional[UploadFile] = File(None),
     text: Optional[str] = Form(None),
     request: Request = None,
+    user_id: Optional[str] = Depends(verify_token),
 ):
     """
     Accepts:
@@ -494,6 +517,7 @@ async def upload_questionnaire(
     Returns the list of parsed questions for preview.
     """
     session = get_session(session_id)
+    _assert_owns_session(session, user_id)
     ip = request.client.host if request and request.client else session.client_ip
 
     if file and file.filename:
@@ -560,6 +584,7 @@ async def process_questionnaire(
     session_id: str,
     background_tasks: BackgroundTasks,
     request: Request = None,
+    user_id: Optional[str] = Depends(verify_token),
 ):
     """
     Kicks off background processing. Poll `/status` for progress.
@@ -568,6 +593,7 @@ async def process_questionnaire(
     Requires at least one compliance doc and one questionnaire to be uploaded.
     """
     session = get_session(session_id)
+    _assert_owns_session(session, user_id)
     ip = request.client.host if request and request.client else session.client_ip
 
     required_key = PROVIDER_KEYS.get(session.provider, "ANTHROPIC_API_KEY")
@@ -763,6 +789,7 @@ def update_answer(session_id: str, question_id: str, update: dict, request: Requ
     All changes are audit-logged.
     """
     session = get_session(session_id)
+    _assert_owns_session(session, user_id)
     ip = request.client.host if request and request.client else session.client_ip
     answer = session.answers.get(question_id)
     if not answer:
@@ -845,10 +872,13 @@ def download_pdf(session_id: str, request: Request = None, user_id: Optional[str
     tags=["audit"],
     summary="Read recent audit log entries",
 )
-def read_audit_log(limit: int = 100):
+def read_audit_log(
+    limit: int = 100,
+    _user_id: Optional[str] = Depends(verify_token),
+):
     """
     Returns the last `limit` lines from the audit log.
-    In production, restrict this endpoint behind authentication.
+    Requires the configured shared code or a valid Supabase JWT.
 
     SOC 2 CC7.2 — provides auditable record of all system actions.
     """
@@ -872,7 +902,11 @@ def read_audit_log(limit: int = 100):
     tags=["audit"],
     summary="Read audit events from Supabase",
 )
-def read_supabase_audit(limit: int = 100, action: str = None):
+def read_supabase_audit(
+    limit: int = 100,
+    action: str = None,
+    _user_id: Optional[str] = Depends(verify_token),
+):
     """
     Queries the `audit_events` table in Supabase.
     Optionally filter by `action` (e.g. `session.create`, `answer.update`).

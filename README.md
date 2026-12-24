@@ -73,7 +73,7 @@ You need Python 3.9+, Node 18+, and an API key for Groq, Google or Anthropic.
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # set LLM_PROVIDER and the matching API key
+cp .env.example .env        # set ACCESS_CODE, LLM_PROVIDER and the matching API key
 uvicorn main:app --reload --port 8000
 
 # Frontend (second terminal)
@@ -83,9 +83,9 @@ cp .env.example .env.local  # VITE_API_URL=http://localhost:8000
 npm run dev
 ```
 
-Open http://localhost:5173. API docs are at http://localhost:8000/docs. The app is behind a simple access code (`seques2026` by default; set `VITE_ACCESS_CODE` to change it).
+Open http://localhost:5173. API docs are at http://localhost:8000/docs. Enter the `ACCESS_CODE` value from `backend/.env` in the access-code form. There is no default code in the frontend bundle. The API returns 503 for protected routes when the backend code is not configured. `GET /health` remains public for health checks.
 
-Supabase and Mixpanel are optional for local use. See `backend/.env.example` for every setting.
+Set a unique private `ACCESS_CODE` on the backend host before a redeploy. Supabase and Mixpanel are optional for local use. See `backend/.env.example` for every setting.
 
 ## Known limits
 

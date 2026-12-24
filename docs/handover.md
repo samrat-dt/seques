@@ -24,7 +24,7 @@ Production is fully working end-to-end. This is the stable baseline for Phase 3.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Access-code auth gate | Live | `Auth.jsx` code-entry form; code checked against `VITE_ACCESS_CODE` (default: seques2026); stored in localStorage |
+| Access-code auth gate | Live | `Auth.jsx` verifies against backend `ACCESS_CODE`; the Bearer credential stays in localStorage |
 | Multi-provider LLM (Groq / Anthropic) | Live | `LLM_PROVIDER` env var; Groq default, Anthropic configured |
 | Google LLM | Not configured | No API key on Railway; do not reference as active |
 | Groq key pool (up to 19 keys) | Live | `GROQ_API_KEY` through `GROQ_API_KEY_19`; TPD-aware blacklisting |
@@ -90,7 +90,7 @@ seques/
 │       ├── 001_initial_schema.sql  ← sessions, questions, answers, audit_events
 │       └── 002_rls_policies.sql    ← RLS policies (for future JWT auth)
 ├── frontend/
-│   ├── .env.example      ← VITE_API_URL, VITE_ACCESS_CODE
+│   ├── .env.example      ← VITE_API_URL
 │   ├── vercel.json       ← Build: cd frontend && rm -rf dist && npm run build
 │   └── src/
 │       ├── App.jsx        ← Root; screen state machine; access-code auth gate
@@ -119,7 +119,7 @@ seques/
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in at least GROQ_API_KEY or ANTHROPIC_API_KEY
+cp .env.example .env   # set ACCESS_CODE and GROQ_API_KEY or ANTHROPIC_API_KEY
 uvicorn main:app --reload --port 8000
 
 # Frontend (new terminal)
@@ -131,7 +131,7 @@ npm run dev
 # Opens at http://localhost:5173 (or next available port)
 ```
 
-Access code locally: `seques2026` (or whatever `VITE_ACCESS_CODE` is set to).
+Access code locally: use the `ACCESS_CODE` value from `backend/.env`.
 
 Swagger UI: http://localhost:8000/docs
 
@@ -139,18 +139,21 @@ Swagger UI: http://localhost:8000/docs
 
 ## Auth — How It Works
 
-### Frontend auth (access-code gate)
+### Shared access-code flow
 - `App.jsx` checks localStorage for `seques_auth_token`
-- If absent, renders `Auth.jsx` — a simple code-entry form
-- User enters the access code; it's stored in localStorage as `seques_auth_token`
-- Every API call includes `Authorization: Bearer <code>` via `getAuthToken()` in `api.js`
-- To change the code: set `VITE_ACCESS_CODE` env var in Vercel (rebuilds required)
-- Default code if env var not set: `seques2026`
+- If absent, it renders `Auth.jsx` — a code-entry form
+- `Auth.jsx` calls `POST /api/auth/access-code` and stores only a code accepted by the backend
+- Every API call includes `Authorization: Bearer <code>` through `fetchWithAuth()` in `api.js`
+- A 401 response clears the credential and returns the user to the code-entry form
+- Change the `ACCESS_CODE` value on the backend host to rotate the code
+- The UI bundle contains no default code
 
 ### Backend auth
-- `_AUTH_ENABLED = False` in `main.py` — backend does NOT validate JWT tokens
-- It accepts any Bearer token (including the plain access-code string)
-- To enable proper JWT validation: set `AUTH_ENABLED=true` + `SUPABASE_JWT_SECRET` on Railway
+- `_AUTH_ENABLED = False` selects shared-code verification with `ACCESS_CODE`
+- The API compares the Bearer code by using a constant-time comparison
+- Protected routes return 503 when `ACCESS_CODE` is not configured
+- `GET /health`, the API schema, and the two auth verification endpoints remain public
+- To enable proper JWT validation instead: set `AUTH_ENABLED=true` + `SUPABASE_JWT_SECRET` on Railway
 
 ### Supabase client
 - `supabase.js` exports `null` — the Supabase JS client is intentionally disabled
@@ -167,6 +170,7 @@ Swagger UI: http://localhost:8000/docs
 | `ANTHROPIC_API_KEY` | Configured | Switch with `LLM_PROVIDER=anthropic` |
 | `SUPABASE_URL` | Configured | DB persistence active |
 | `SUPABASE_SERVICE_KEY` | Configured | Service role key for CRUD |
+| `ACCESS_CODE` | Required before redeploy | Unique private code; no default |
 | `SUPABASE_JWT_SECRET` | Configured | JWT validation off — `AUTH_ENABLED` not set |
 | `LLM_PROVIDER` | `groq` | Default |
 | `ENVIRONMENT` | `production` | Affects security headers |
@@ -178,7 +182,7 @@ Swagger UI: http://localhost:8000/docs
 | `VITE_API_URL` | Configured | `https://seques-backend-production.up.railway.app` |
 | `VITE_SUPABASE_URL` | Set but unused | Supabase client exports null |
 | `VITE_SUPABASE_ANON_KEY` | Set but unused | Supabase client exports null |
-| `VITE_ACCESS_CODE` | Not set | Defaults to `seques2026` in code |
+| `VITE_ACCESS_CODE` | Removed | The backend owns the shared code |
 
 ---
 
