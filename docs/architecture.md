@@ -139,13 +139,18 @@ Last updated: 2026-03-11
 ### Frontend
 - `supabase.js` exports `null` — Supabase JS client is intentionally disabled
 - `Auth.jsx` is a simple access-code entry form (not Supabase Magic Link)
-- Code is stored in `localStorage` as `seques_auth_token`
-- `getAuthToken()` in `api.js` reads this value and includes it in every request header
+- `POST /api/auth/access-code` verifies the code against the backend before storage
+- The code is stored in `localStorage` as `seques_auth_token`
+- `fetchWithAuth()` in `api.js` includes the Bearer code in every request header
+- A 401 response clears the stored code and returns the user to `Auth.jsx`
 
 ### Backend
-- `_AUTH_ENABLED = False` in `main.py` (hardcoded default)
-- Backend accepts any Bearer token without JWT validation
-- JWT validation infrastructure exists and is correct; activate with:
+- `_AUTH_ENABLED = False` selects shared-code verification by default
+- `ACCESS_CODE` stores the code only on the backend; there is no frontend fallback
+- Every business route verifies the Bearer code and returns 401 for a missing or wrong code
+- Protected routes return 503 when `ACCESS_CODE` is not configured
+- Health checks, API schema, and auth verification endpoints stay public
+- JWT validation infrastructure remains available as an alternative; activate with:
   - Set `AUTH_ENABLED=true` env var on Railway
   - Set `SUPABASE_JWT_SECRET` env var on Railway
 

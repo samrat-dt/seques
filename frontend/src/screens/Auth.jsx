@@ -1,19 +1,26 @@
 import { useState } from 'react'
-
-const ACCESS_CODE = import.meta.env.VITE_ACCESS_CODE || 'seques2026'
+import { setAuthToken, verifyAccessCode } from '../api'
 
 export default function Auth({ onUnlock }) {
   const [code, setCode] = useState('')
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
-    if (code.trim() === ACCESS_CODE) {
-      localStorage.setItem('seques_auth', '1')
+    if (!code.trim() || loading) return
+    setLoading(true)
+    setError('')
+    try {
+      const submittedCode = code.trim()
+      await verifyAccessCode(submittedCode)
+      setAuthToken(submittedCode)
       onUnlock()
-    } else {
-      setError(true)
+    } catch (err) {
+      setError(err.message || 'Unable to verify the access code.')
       setCode('')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -32,18 +39,19 @@ export default function Auth({ onUnlock }) {
               type="password"
               placeholder="Access code"
               value={code}
-              onChange={(e) => { setCode(e.target.value); setError(false) }}
+              onChange={(e) => { setCode(e.target.value); setError('') }}
               required
               autoFocus
+              disabled={loading}
               className="w-full bg-raised border border-mid rounded-lg px-4 py-2.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-amber-400/25 focus:border-amber-400/60 transition-all"
             />
-            {error && <p className="text-xs text-danger-text">Incorrect code.</p>}
+            {error && <p className="text-xs text-danger-text">{error}</p>}
             <button
               type="submit"
-              disabled={!code.trim()}
+              disabled={!code.trim() || loading}
               className="w-full bg-accent text-base font-semibold text-sm py-2.5 rounded-lg hover:bg-amber-300 disabled:opacity-50 transition-all shadow-btn-primary"
             >
-              Continue →
+              {loading ? 'Checking...' : 'Continue →'}
             </button>
           </form>
         </div>

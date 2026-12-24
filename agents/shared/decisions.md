@@ -380,3 +380,9 @@ Test suite had 37 failures due to `SUPABASE_JWT_SECRET` being live in `.env` (ro
 - ❌ Backend routes are not per-user isolated (acceptable at current scale)
 
 **Outcome**: `_AUTH_ENABLED = False` in `main.py`. `AUTH_ENABLED=true` env var activates JWT validation when Supabase Auth is properly wired.
+
+## 2026-12-24 — Enforce the shared access code on the backend
+
+**Decision**: Store the shared code only in backend `ACCESS_CODE`. Verify the Bearer code on every business route. Add a public verification route for the login form, but keep health checks public. Reject protected requests with 503 when the server has no code configured. Preserve Supabase JWT as an optional alternative.
+
+**Rationale**: The browser-only comparison did not protect direct API calls, despite the documented contract that every API request carries the code. Server verification enforces that contract, and removing `VITE_ACCESS_CODE` keeps the code out of the public JavaScript bundle.

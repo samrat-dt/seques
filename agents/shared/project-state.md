@@ -1,15 +1,15 @@
 # Seques — Shared Project State
 > Updated by any agent after significant changes. Read before acting.
 
-Last updated: 2026-03-11
-Updated by: Orchestrator
+Last updated: 2026-12-24
+Updated by: Polylane
 
 ## Current Status
 | Area | Status | Owner Agent |
 |---|---|---|
 | Backend API | Production — Railway (Docker) — https://seques-backend-production.up.railway.app | backend |
 | Frontend UI | Production — Vercel (auto-deploy from main) — https://seques.vercel.app | frontend |
-| Auth | Access-code gate (default: seques2026, overridable via VITE_ACCESS_CODE) — App.jsx | frontend |
+| Auth | Backend-verified `ACCESS_CODE`; frontend stores the verified Bearer credential | backend + frontend |
 | LLM | Groq (llama-3.3-70b-versatile, default) + Anthropic (claude-haiku-4-5-20251001, configured) | backend |
 | Supabase DB | Live — sessions, questions, answers, audit_events tables active | infra |
 | Security middleware | Active — SecurityHeadersMiddleware + RateLimitMiddleware (30 req/min per IP) | backend |
@@ -45,7 +45,7 @@ See decisions.md for full history. Key items:
 ## v1.0.0-stable — CONFIRMED WORKING (2026-03-11)
 
 ### What is working in production
-- [x] Access-code auth gate (localStorage, default: seques2026)
+- [x] Backend-enforced shared-code auth (`ACCESS_CODE`, verified credential in localStorage)
 - [x] Upload compliance docs — PDF, DOCX, up to 50MB
 - [x] Upload questionnaire — PDF, Excel, pasted text
 - [x] AI answer generation — Groq (default) + Anthropic (configured)
@@ -109,7 +109,8 @@ Auth check is access-code stored in localStorage; `Auth.jsx` is a simple code-en
 | ANTHROPIC_API_KEY | Configured |
 | SUPABASE_URL | Configured |
 | SUPABASE_SERVICE_KEY | Configured |
-| SUPABASE_JWT_SECRET | Configured but AUTH_ENABLED not set → auth off |
+| ACCESS_CODE | Required before redeploy; backend verifies the shared code |
+| SUPABASE_JWT_SECRET | Configured but AUTH_ENABLED not set → shared-code auth active |
 | LLM_PROVIDER | groq |
 | ENVIRONMENT | production |
 | ANSWER_CONCURRENCY | 1 |
@@ -120,7 +121,7 @@ Auth check is access-code stored in localStorage; `Auth.jsx` is a simple code-en
 | VITE_API_URL | https://seques-backend-production.up.railway.app |
 | VITE_SUPABASE_URL | Set but Supabase client exports null |
 | VITE_SUPABASE_ANON_KEY | Set but Supabase client exports null |
-| VITE_ACCESS_CODE | Not set — defaults to seques2026 in code |
+| VITE_ACCESS_CODE | Removed — backend `ACCESS_CODE` is the source of truth |
 
 ## Phase 3 — Next (priority order)
 1. RAG for large docs (pgvector, chunk + embed compliance docs) — removes 32KB limit
